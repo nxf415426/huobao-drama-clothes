@@ -49,6 +49,7 @@ export const episodeAPI = {
   del: (id: number) => api.del(`/episodes/${id}`),
   characters: (id: number) => api.get(`/episodes/${id}/characters`),
   scenes: (id: number) => api.get(`/episodes/${id}/scenes`),
+  scriptScenes: (id: number) => api.get<{ key: string; title: string }[]>(`/episodes/${id}/script-scenes`),
   props: (id: number) => api.get(`/episodes/${id}/props`),
   storyboards: (id: number) => api.get(`/episodes/${id}/storyboards`),
   pipelineStatus: (id: number) => api.get(`/episodes/${id}/pipeline-status`),
@@ -99,6 +100,8 @@ export const propAPI = {
 // 统一生成任务（图片/视频）：POST 带 type 字段，列表按 type 过滤
 export const taskAPI = {
   generate: (d: any) => api.post('/tasks', d),
+  videoPreflight: (shots: { storyboard_id: number; prompt: string; reference_image_urls: string[] }[]) =>
+    api.post<{ storyboard_id: number; error: string | null }[]>('/tasks/video-preflight', { shots }),
   recover: (id: number) => api.post(`/tasks/${id}/recover`),
   diagnostics: (id: number) => api.get(`/tasks/${id}/diagnostics`),
   get: (id: number) => api.get(`/tasks/${id}`),

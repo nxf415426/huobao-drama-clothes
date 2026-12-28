@@ -1,4 +1,39 @@
 {
+  "costume": {
+    "title": "角色造型",
+    "scriptScene": "剧本场次",
+    "unassigned": "未指定场次",
+    "shotOverride": "单镜造型覆盖",
+    "inherit": "继承场次造型（{name}）",
+    "default": "角色默认图",
+    "remove": "移除",
+    "name": "造型名称",
+    "upload": "上传造型图",
+    "sceneHint": "保存带 S01、S02 等场次编号的剧本后，即可按场次绑定造型。",
+    "removeConfirm": "移除后，受影响的分镜会提示重新选择造型。确定移除？",
+    "sourceOverride": "单镜覆盖 · {name}",
+    "sourceScene": "场次继承 · {name}",
+    "invalidLook": "{name}的造型已失效，请重新选择。",
+    "missingScene": "请为{name}的当前分镜选择剧本场次。",
+    "unresolvedRef": "{name}未对应可用的参考图。",
+    "redoScene": "重拆场次",
+    "reviewDraft": "确认分镜草稿",
+    "removedShots": "将替换 {count} 个分镜",
+    "newShots": "将写入 {count} 个分镜",
+    "hasVideo": "已有视频",
+    "retainedOverride": "保留造型覆盖",
+    "applyDraft": "应用草稿"
+  },
+  "continuity": {
+    "aliases": "角色别名（可选）",
+    "title": "跨集连续性",
+    "keywords": "关键词，例如：右手 受伤",
+    "search": "检索历史",
+    "analyze": "用文本模型检查",
+    "empty": "前几集没有找到相关片段",
+    "noFindings": "未发现有原文支持的冲突",
+    "fromEpisode": "第 {n} 集"
+  },
   "app": {
     "title": "火宝短剧",
     "updateAvailable": "发现新版本 v{version}，可在「设置 → 关于更新」中升级"
@@ -900,6 +935,7 @@
       "diagnostics": "复制诊断信息",
       "copied": "诊断信息已复制",
       "confirmNew": "重新生成会提交新的任务，可能再次计费。确定继续吗？",
+      "confirmUnknown": "提交结果未知。请先核对上游平台的任务记录与账单，确认未受理或接受可能重复计费的风险后，才继续重新生成。你已完成核对吗？",
       "restoreFailed": "恢复视频({n})",
       "transferring": "视频已生成，转存中",
       "awaitingDelivery": "视频已生成，等待交付",

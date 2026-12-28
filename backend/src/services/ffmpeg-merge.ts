@@ -10,12 +10,12 @@ import { now } from '../utils/response.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { ffmpeg, checkFfmpegSuite } from '../utils/ffmpeg.js'
-import { DATA_ROOT, STORAGE_ROOT } from '../utils/paths.js'
+import { STORAGE_ROOT } from '../utils/paths.js'
+import { getAbsolutePath } from '../utils/storage.js'
 
 function toAbsPath(relativePath: string): string {
   if (path.isAbsolute(relativePath)) return relativePath
-  if (relativePath.startsWith('static/')) return path.join(DATA_ROOT, relativePath)
-  return path.join(STORAGE_ROOT, relativePath)
+  return getAbsolutePath(relativePath)
 }
 
 /**

@@ -28,6 +28,18 @@
 
 ---
 
+## 本 fork 的作品集改造 / Portfolio Extension
+
+**AI 短剧分镜连续性管理工作台**：在原平台上增加角色—场次—分镜造型管理、生成前校验、局部重拆审核、跨集原文证据检索与未知提交防重复机制。
+
+[验收记录、运行方法与真实模型效果 / Acceptance & demo](docs/portfolio-acceptance.md) · [双造型视频对照 / Video comparison](docs/portfolio-media/comparison.mp4)
+
+![双造型真实效果](docs/portfolio-media/comparison-frame.png)
+
+本分支保留原项目署名及许可，属于非商业二次开发。
+
+---
+
 ## 📖 项目简介 / Overview
 
 Huobao Drama 是一个基于 AI 的短剧自动化生产平台，实现从剧本生成、角色设计、分镜制作到视频合成的全流程自动化。<br>

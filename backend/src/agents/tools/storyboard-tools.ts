@@ -5,102 +5,104 @@
 import { createTool } from '@mastra/core/tools'
 import type { ToolExecutionContext } from '@mastra/core/tools'
 import { z } from 'zod'
+import { randomUUID } from 'node:crypto'
 import { db, getInsertId, schema } from '../../db/index.js'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { logTaskProgress, logTaskSuccess } from '../../utils/task-logger.js'
 import { getDramaId, getEpisodeId } from '../context.js'
 import { resolveVoiceMentions } from '../../services/character-voice-references.js'
+import { getScriptScenes, scriptSceneSections } from '../../utils/script-scenes.js'
 
-async function validateVideoPromptVoices(prompt: string | undefined, dramaId: number, characterIds: number[] = []) {
+function validateVideoPromptVoices(prompt: string | undefined, dramaId: number, characterIds: number[] = []) {
   if (!prompt?.includes('#')) return
-  const characters = await db.select({ id: schema.characters.id, name: schema.characters.name, voiceAudioUrl: schema.characters.voiceAudioUrl }).from(schema.characters)
-    .where(and(eq(schema.characters.dramaId, dramaId), isNull(schema.characters.deletedAt)))
+  const characters = db.select({ id: schema.characters.id, name: schema.characters.name, voiceAudioUrl: schema.characters.voiceAudioUrl }).from(schema.characters)
+    .where(and(eq(schema.characters.dramaId, dramaId), isNull(schema.characters.deletedAt))).all()
   // Validate the model's references, but persist the original editable #tokens.
   resolveVoiceMentions(prompt, characters.map(c => ({ ...c, bound: characterIds.includes(c.id) })))
 }
 
-async function syncStoryboardCharacters(storyboardId: number, characterIds: number[]) {
-  await db.delete(schema.storyboardCharacters)
-    .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
+function syncStoryboardCharacters(storyboardId: number, characterIds: number[]) {
+  db.delete(schema.storyboardCharacters)
+    .where(eq(schema.storyboardCharacters.storyboardId, storyboardId)).run()
 
 
   const uniqueIds = [...new Set(characterIds.filter(Boolean))]
   if (!uniqueIds.length) return
 
   for (const characterId of uniqueIds) {
-    await db.insert(schema.storyboardCharacters).values({
+    db.insert(schema.storyboardCharacters).values({
       storyboardId,
       characterId,
-    })
+    }).run()
   }
 }
 
-async function syncStoryboardProps(storyboardId: number, propIds: number[]) {
-  await db.delete(schema.storyboardProps)
-    .where(eq(schema.storyboardProps.storyboardId, storyboardId))
+function syncStoryboardProps(storyboardId: number, propIds: number[]) {
+  db.delete(schema.storyboardProps)
+    .where(eq(schema.storyboardProps.storyboardId, storyboardId)).run()
 
   const uniqueIds = [...new Set(propIds.filter(Boolean))]
   if (!uniqueIds.length) return
 
   for (const propId of uniqueIds) {
-    await db.insert(schema.storyboardProps).values({
+    db.insert(schema.storyboardProps).values({
       storyboardId,
       propId,
-    })
+    }).run()
   }
 }
 
-async function getEpisodeSceneIds(episodeId: number) {
-  const links = await db.select().from(schema.episodeScenes)
-    .where(eq(schema.episodeScenes.episodeId, episodeId))
+function getEpisodeSceneIds(episodeId: number) {
+  const links = db.select().from(schema.episodeScenes)
+    .where(eq(schema.episodeScenes.episodeId, episodeId)).all()
   return new Set(links.map(link => link.sceneId))
 }
 
-async function getEpisodeCharacterIds(episodeId: number) {
-  const links = await db.select().from(schema.episodeCharacters)
-    .where(eq(schema.episodeCharacters.episodeId, episodeId))
+function getEpisodeCharacterIds(episodeId: number) {
+  const links = db.select().from(schema.episodeCharacters)
+    .where(eq(schema.episodeCharacters.episodeId, episodeId)).all()
   return new Set(links.map(link => link.characterId))
 }
 
-async function getEpisodePropIds(episodeId: number) {
-  const links = await db.select().from(schema.episodeProps)
-    .where(eq(schema.episodeProps.episodeId, episodeId))
+function getEpisodePropIds(episodeId: number) {
+  const links = db.select().from(schema.episodeProps)
+    .where(eq(schema.episodeProps.episodeId, episodeId)).all()
   return new Set(links.map(link => link.propId))
 }
 
-async function validateStoryboardBindings(episodeId: number, dramaId: number, sceneId: number | null | undefined, characterIds: number[] | undefined, propIds?: number[] | undefined) {
-  const episodeSceneIds = await getEpisodeSceneIds(episodeId)
-  const episodeCharacterIds = await getEpisodeCharacterIds(episodeId)
-  const episodePropIds = await getEpisodePropIds(episodeId)
+function validateStoryboardBindings(episodeId: number, dramaId: number, sceneId: number | null | undefined, characterIds: number[] | undefined, propIds?: number[] | undefined, linkAssets = true, validateLinked = false) {
+  const episodeSceneIds = getEpisodeSceneIds(episodeId)
+  const episodeCharacterIds = getEpisodeCharacterIds(episodeId)
+  const episodePropIds = getEpisodePropIds(episodeId)
 
   // 场景/角色/道具属于本剧但尚未关联到当前集时，自动补关联（拆分时即完成绑定）
-  if (sceneId != null && !episodeSceneIds.has(sceneId)) {
-    const [scene] = await db.select().from(schema.scenes).where(eq(schema.scenes.id, sceneId))
+  if (sceneId != null && (validateLinked || !episodeSceneIds.has(sceneId))) {
+    const scene = db.select().from(schema.scenes).where(eq(schema.scenes.id, sceneId)).get()
     if (!scene || scene.dramaId !== dramaId || scene.deletedAt) {
       throw new Error(`scene_id ${sceneId} 不属于当前项目`)
     }
-    await db.insert(schema.episodeScenes).values({ episodeId, sceneId, createdAt: now() })
+    if (linkAssets && !episodeSceneIds.has(sceneId)) db.insert(schema.episodeScenes).values({ episodeId, sceneId, createdAt: now() }).run()
   }
 
   const uniqueCharacterIds = [...new Set((characterIds || []).filter(Boolean))]
   for (const characterId of uniqueCharacterIds) {
-    if (episodeCharacterIds.has(characterId)) continue
-    const [character] = await db.select().from(schema.characters).where(eq(schema.characters.id, characterId))
+    if (!validateLinked && episodeCharacterIds.has(characterId)) continue
+    const character = db.select().from(schema.characters).where(eq(schema.characters.id, characterId)).get()
     if (!character || character.dramaId !== dramaId || character.deletedAt) {
       throw new Error(`character_id ${characterId} 不属于当前项目`)
     }
-    await db.insert(schema.episodeCharacters).values({ episodeId, characterId, createdAt: now() })
+    if (linkAssets && !episodeCharacterIds.has(characterId)) db.insert(schema.episodeCharacters).values({ episodeId, characterId, createdAt: now() }).run()
   }
 
   const uniquePropIds = [...new Set((propIds || []).filter(Boolean))]
   for (const propId of uniquePropIds) {
-    if (episodePropIds.has(propId)) continue
-    const [prop] = await db.select().from(schema.props).where(eq(schema.props.id, propId))
+    if (!validateLinked && episodePropIds.has(propId)) continue
+    const prop = db.select().from(schema.props).where(eq(schema.props.id, propId)).get()
     if (!prop || prop.dramaId !== dramaId || prop.deletedAt) {
       throw new Error(`prop_id ${propId} 不属于当前项目`)
     }
-    await db.insert(schema.episodeProps).values({ episodeId, propId, createdAt: now() })
+    if (linkAssets && !episodePropIds.has(propId)) db.insert(schema.episodeProps).values({ episodeId, propId, createdAt: now() }).run()
   }
 }
 
@@ -124,7 +126,9 @@ const readStoryboardContext = createTool({
     const [ep] = await db.select().from(schema.episodes)
       .where(eq(schema.episodes.id, episodeId))
     if (!ep) return { error: 'Episode not found' }
-    const script = ep.scriptContent || ep.content
+    const draft = context?.requestContext?.get('storyboardDraft' as never) as StoryboardDraft | undefined
+    const fullScript = ep.scriptContent || ep.content
+    const script = draft?.sceneKey ? scriptSceneSections(fullScript || '').find(scene => scene.key === draft.sceneKey)?.text : fullScript
     if (!script) return { error: 'Episode has no script' }
 
     const charLinks = await db.select().from(schema.episodeCharacters)
@@ -188,7 +192,7 @@ const readStoryboardContext = createTool({
       }))
 
     const existingStoryboardPayload = await Promise.all(existingStoryboards
-      .filter(sb => !sb.deletedAt)
+      .filter(sb => !sb.deletedAt && (!draft?.sceneKey || sb.scriptSceneKey === draft.sceneKey))
       .map(async (sb) => {
         const links = await db.select().from(schema.storyboardCharacters)
           .where(eq(schema.storyboardCharacters.storyboardId, sb.id))
@@ -199,6 +203,7 @@ const readStoryboardContext = createTool({
           shot_number: sb.storyboardNumber,
           title: sb.title || '',
           scene_id: sb.sceneId,
+          script_scene_key: sb.scriptSceneKey,
           character_ids: links.map(link => link.characterId),
           available_voice_references: characters
             .filter(c => c.has_voice && links.some(link => link.characterId === c.id))
@@ -220,6 +225,8 @@ const readStoryboardContext = createTool({
         description: ep.description || '',
       },
       script,
+      script_scenes: getScriptScenes(script),
+      target_script_scene_key: draft?.sceneKey,
       characters,
       scenes,
       props,
@@ -239,7 +246,7 @@ const readStoryboardContext = createTool({
 })
 
 const storyboardFields = z.object({
-  shot_number: z.number(),
+  shot_number: z.number().int().positive(),
   title: z.string().optional(),
   shot_type: z.string().optional(),
   angle: z.string().optional(),
@@ -255,109 +262,240 @@ const storyboardFields = z.object({
   sound_effect: z.string().optional(),
   duration: z.number().optional(),
   scene_id: z.number().nullable().optional(),
+  script_scene_key: z.string().nullable().optional().describe('Exact screenplay scene key from script_scenes, independent of scene_id'),
   character_ids: z.array(z.number()).optional(),
   prop_ids: z.array(z.number()).optional(),
 })
 
+type StoryboardInput = z.infer<typeof storyboardFields>
+type Shot = typeof schema.storyboards.$inferSelect
+
+interface StoryboardDraft {
+  episodeId: number
+  dramaId: number
+  sceneKey?: string
+  revision: string
+  rows: Map<number, StoryboardInput>
+  rejectedShots: Set<number>
+  finished: boolean
+}
+
+const publishedDrafts = new Map<string, { draft: StoryboardDraft; expires: number }>()
+
+function episodeState(episodeId: number, dramaId: number) {
+  const episode = db.select().from(schema.episodes).where(eq(schema.episodes.id, episodeId)).get()
+  if (!episode || episode.deletedAt || episode.dramaId !== dramaId) throw new Error('剧集不存在或不属于当前项目')
+  const shots = db.select().from(schema.storyboards)
+    .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt)))
+    .orderBy(asc(schema.storyboards.storyboardNumber), asc(schema.storyboards.id)).all()
+  const script = episode.scriptContent || episode.content || ''
+  // Asset edits must also invalidate a reviewed draft rather than silently replacing them.
+  const bindings = shots.map(shot => ({
+    id: shot.id,
+    characters: db.select({ id: schema.storyboardCharacters.characterId }).from(schema.storyboardCharacters)
+      .where(eq(schema.storyboardCharacters.storyboardId, shot.id)).orderBy(asc(schema.storyboardCharacters.characterId)).all(),
+    props: db.select({ id: schema.storyboardProps.propId }).from(schema.storyboardProps)
+      .where(eq(schema.storyboardProps.storyboardId, shot.id)).orderBy(asc(schema.storyboardProps.propId)).all(),
+  }))
+  const revision = JSON.stringify([script, episode.sceneCostumes, shots, bindings])
+  return { shots, script, revision }
+}
+
+export function startStoryboardDraft(episodeId: number, dramaId: number, sceneKey?: string): StoryboardDraft {
+  const state = episodeState(episodeId, dramaId)
+  if (sceneKey && (!getScriptScenes(state.script).some(scene => scene.key === sceneKey)
+    || !state.shots.some(shot => shot.scriptSceneKey === sceneKey))) {
+    throw new Error('请先为已有分镜选择有效的剧本场次')
+  }
+  return { episodeId, dramaId, sceneKey, revision: state.revision, rows: new Map(), rejectedShots: new Set(), finished: false }
+}
+
+function validateDraftRows(draft: StoryboardDraft, rows: StoryboardInput[], script: string, link = false) {
+  const keys = new Set(getScriptScenes(script).map(scene => scene.key))
+  for (const row of rows) {
+    if (row.script_scene_key != null && !keys.has(row.script_scene_key)) {
+      throw new Error('Unknown script_scene_key: ' + row.script_scene_key)
+    }
+    if (draft.sceneKey && row.script_scene_key !== draft.sceneKey) throw new Error('新分镜必须属于指定的剧本场次')
+    validateVideoPromptVoices(row.video_prompt, draft.dramaId, row.character_ids)
+    validateStoryboardBindings(draft.episodeId, draft.dramaId, row.scene_id, row.character_ids, row.prop_ids, link, true)
+  }
+}
+
+function shotValues(row: StoryboardInput) {
+  return {
+    title: row.title, shotType: row.shot_type, angle: row.angle, movement: row.movement,
+    location: row.location, time: row.time, description: row.description, result: row.result,
+    atmosphere: row.atmosphere, imagePrompt: row.image_prompt, videoPrompt: row.video_prompt,
+    bgmPrompt: row.bgm_prompt, soundEffect: row.sound_effect, sceneId: row.scene_id,
+    duration: row.duration || 10, scriptSceneKey: row.script_scene_key,
+  }
+}
+
+function matchingOverrides(oldShots: Shot[], newShots: StoryboardInput[]) {
+  const matches = new Map<number, NonNullable<Shot['costumeOverrides']>>()
+  for (const old of oldShots) {
+    if (!old.description?.trim() || !Object.keys(old.costumeOverrides || {}).length) continue
+    const sameDescription = (key: string | null | undefined, description: string | null | undefined) =>
+      key === old.scriptSceneKey && description?.trim() === old.description?.trim()
+    if (oldShots.filter(shot => sameDescription(shot.scriptSceneKey, shot.description)).length !== 1) continue
+    const candidates = newShots.filter(row => sameDescription(row.script_scene_key, row.description))
+    if (candidates.length !== 1) continue
+    const candidate = candidates[0]
+    const retained = Object.fromEntries(Object.entries(old.costumeOverrides || {})
+      .filter(([charId]) => candidate.character_ids?.includes(Number(charId))))
+    if (Object.keys(retained).length === Object.keys(old.costumeOverrides || {}).length) matches.set(candidate.shot_number, retained)
+  }
+  return matches
+}
+
+function draftPlan(draft: StoryboardDraft) {
+  const state = episodeState(draft.episodeId, draft.dramaId)
+  if (state.revision !== draft.revision) throw new Error('剧本或分镜已更改，请重新生成草稿')
+  const rows = [...draft.rows.values()].sort((a, b) => a.shot_number - b.shot_number)
+  if (!draft.finished || !rows.length) throw new Error('Agent 尚未完成分镜草稿，原分镜已保留')
+  if (rows.some((row, i) => row.shot_number !== i + 1)) throw new Error('分镜草稿编号不连续，原分镜已保留')
+  const removed = state.shots.filter(shot => !draft.sceneKey || shot.scriptSceneKey === draft.sceneKey)
+  const start = draft.sceneKey ? state.shots.findIndex(shot => shot.scriptSceneKey === draft.sceneKey) : 0
+  if (draft.sceneKey && state.shots.some((shot, i) => shot.storyboardNumber !== i + 1)) {
+    throw new Error('现有分镜编号不连续，请先调整分镜顺序')
+  }
+  if (draft.sceneKey && (start < 0 || state.shots.slice(start, start + removed.length).some(shot => shot.scriptSceneKey !== draft.sceneKey))) {
+    throw new Error('该场次的分镜不连续，请先调整分镜顺序')
+  }
+  const overrides = matchingOverrides(removed, rows)
+  return { ...state, rows, removed, start, overrides }
+}
+
+export function publishStoryboardDraft(draft: StoryboardDraft) {
+  const plan = draftPlan(draft)
+  validateDraftRows(draft, plan.rows, plan.script)
+  const nowMs = Date.now()
+  for (const [key, item] of publishedDrafts) if (item.expires < nowMs) publishedDrafts.delete(key)
+  const token = randomUUID()
+  publishedDrafts.set(token, { draft, expires: nowMs + 30 * 60 * 1000 })
+  return {
+    token, scene_key: draft.sceneKey, retained_overrides: plan.overrides.size,
+    removed: plan.removed.map(s => ({
+      number: s.storyboardNumber, title: s.title, description: s.description, video_prompt: s.videoPrompt,
+      duration: s.duration, has_video: !!(s.videoUrl || s.composedVideoUrl),
+      has_override: !!Object.keys(s.costumeOverrides || {}).length,
+    })),
+    added: plan.rows.map(s => ({
+      number: plan.start + s.shot_number, title: s.title, description: s.description, video_prompt: s.video_prompt,
+      duration: s.duration || 10, retains_override: plan.overrides.has(s.shot_number),
+    })),
+  }
+}
+
+function updateEpisodeDuration(episodeId: number, ts: string) {
+  const total = db.select().from(schema.storyboards)
+    .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt))).all()
+    .reduce((seconds, shot) => seconds + (shot.duration || 0), 0)
+  db.update(schema.episodes).set({ duration: Math.ceil(total / 60), updatedAt: ts })
+    .where(eq(schema.episodes.id, episodeId)).run()
+}
+
+function removeStoryboard(id: number) {
+  db.delete(schema.storyboardCharacters).where(eq(schema.storyboardCharacters.storyboardId, id)).run()
+  db.delete(schema.storyboardProps).where(eq(schema.storyboardProps.storyboardId, id)).run()
+  db.delete(schema.storyboards).where(eq(schema.storyboards.id, id)).run()
+}
+
+function writeStoryboard(episodeId: number, row: StoryboardInput, ts: string, number: number, overrides?: Shot['costumeOverrides'], existingId?: number) {
+  const values = { ...shotValues(row), updatedAt: ts }
+  const id = existingId ?? getInsertId(db.insert(schema.storyboards)
+    .values({ ...values, episodeId, storyboardNumber: number, costumeOverrides: overrides, createdAt: ts }).run())
+  if (existingId) db.update(schema.storyboards).set(values).where(eq(schema.storyboards.id, id)).run()
+  syncStoryboardCharacters(id, row.character_ids || [])
+  syncStoryboardProps(id, row.prop_ids || [])
+}
+
+export function commitStoryboardDraft(token: string, episodeId: number) {
+  const entry = publishedDrafts.get(token)
+  if (!entry || entry.expires < Date.now() || entry.draft.episodeId !== episodeId) throw new Error('分镜草稿已过期，请重新拆镜')
+  const { draft } = entry
+  const count = db.transaction(() => {
+    const plan = draftPlan(draft)
+    for (const shot of plan.removed) {
+      const processing = db.select({ id: schema.sysTask.id }).from(schema.sysTask)
+        .where(and(eq(schema.sysTask.storyboardId, shot.id), eq(schema.sysTask.status, 'processing'))).get()
+      if (processing) throw new Error('待替换分镜还有生成任务，请等待任务结束')
+    }
+    validateDraftRows(draft, plan.rows, plan.script, true)
+    for (const shot of plan.removed) removeStoryboard(shot.id)
+    const ts = now()
+    plan.rows.forEach((row, i) => writeStoryboard(episodeId, row, ts, plan.start + i + 1, plan.overrides.get(row.shot_number)))
+    for (const [i, shot] of plan.shots.slice(plan.start + plan.removed.length).entries()) {
+      db.update(schema.storyboards).set({ storyboardNumber: plan.start + plan.rows.length + i + 1 })
+        .where(eq(schema.storyboards.id, shot.id)).run()
+    }
+    updateEpisodeDuration(episodeId, ts)
+    return plan.rows.length
+  })
+  publishedDrafts.delete(token)
+  return { count }
+}
+
 const saveStoryboards = createTool({
   id: 'save_storyboards',
-  description: 'Save storyboards for this episode. Call in batches of at most 8 storyboards: the first batch must set replace_existing: true (clears all old storyboards for the episode, then writes), every following batch omits replace_existing (appends). Rows are upserted by shot_number, so overlapping batches and retries never create duplicates.',
+  description: 'Stage storyboards in batches. Use consecutive local shot_number values starting at 1, at most 8 per call. On the first batch set replace_existing true to clear the draft. After all batches call finish_storyboards.',
   inputSchema: z.object({
     replace_existing: z.boolean().optional(),
-    storyboards: z.array(storyboardFields),
+    storyboards: z.array(storyboardFields).min(1).max(8),
   }),
   execute: async ({ storyboards, replace_existing }, context) => {
     const ids = requireIds(context)
     if ('error' in ids) return ids
-    const { episodeId, dramaId } = ids
-    const ts = now()
-    logTaskProgress('StoryboardTool', 'save-begin', {
-      episodeId,
-      dramaId,
-      replaceExisting: replace_existing === true,
-      count: storyboards.length,
-      shotNumbers: storyboards.map(sb => sb.shot_number).join(','),
-    })
-    // Check all voice references before replace_existing can remove the previous storyboards.
-    for (const sb of storyboards) {
-      await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)
-    }
-    if (replace_existing === true) {
-      const existingStoryboardRows = await db.select().from(schema.storyboards)
-        .where(eq(schema.storyboards.episodeId, episodeId))
-      for (const storyboardId of existingStoryboardRows.map(sb => sb.id)) {
-        await db.delete(schema.storyboardCharacters)
-          .where(eq(schema.storyboardCharacters.storyboardId, storyboardId))
-        await db.delete(schema.storyboardProps)
-          .where(eq(schema.storyboardProps.storyboardId, storyboardId))
+    const draft = context?.requestContext?.get('storyboardDraft' as never) as StoryboardDraft | undefined
+    const state = episodeState(ids.episodeId, ids.dramaId)
+    if (draft) {
+      draft.finished = false
+      try { validateDraftRows(draft, storyboards, state.script) }
+      catch (error) {
+        for (const shot of storyboards) draft.rejectedShots.add(shot.shot_number)
+        return { error: (error as Error).message }
       }
-      await db.delete(schema.storyboards).where(eq(schema.storyboards.episodeId, episodeId))
-    }
-
-    // shot_number → id 索引（含本次调用内新增的行），保证按分镜号幂等 upsert
-    const existingRows = await db.select().from(schema.storyboards)
-      .where(eq(schema.storyboards.episodeId, episodeId))
-    const shotToId = new Map<number, number>(
-      existingRows.filter(sb => !sb.deletedAt).map(sb => [sb.storyboardNumber, sb.id]),
-    )
-
-    for (const sb of storyboards) {
-      await validateStoryboardBindings(episodeId, dramaId, sb.scene_id, sb.character_ids, sb.prop_ids)
-      const existingId = shotToId.get(sb.shot_number)
-      if (existingId !== undefined) {
-        await db.update(schema.storyboards).set({
-          title: sb.title, shotType: sb.shot_type,
-          angle: sb.angle, movement: sb.movement,
-          location: sb.location, time: sb.time,
-          description: sb.description, result: sb.result,
-          atmosphere: sb.atmosphere, imagePrompt: sb.image_prompt,
-          videoPrompt: sb.video_prompt, bgmPrompt: sb.bgm_prompt,
-          soundEffect: sb.sound_effect,
-          sceneId: sb.scene_id, duration: sb.duration || 10,
-          updatedAt: ts,
-        }).where(eq(schema.storyboards.id, existingId))
-        await syncStoryboardCharacters(existingId, sb.character_ids || [])
-        await syncStoryboardProps(existingId, sb.prop_ids || [])
-      } else {
-        const res = await db.insert(schema.storyboards).values({
-          episodeId,
-          storyboardNumber: sb.shot_number,
-          title: sb.title, shotType: sb.shot_type,
-          angle: sb.angle, movement: sb.movement,
-          location: sb.location, time: sb.time,
-          description: sb.description, result: sb.result,
-          atmosphere: sb.atmosphere, imagePrompt: sb.image_prompt,
-          videoPrompt: sb.video_prompt, bgmPrompt: sb.bgm_prompt,
-          soundEffect: sb.sound_effect,
-          sceneId: sb.scene_id, duration: sb.duration || 10,
-          createdAt: ts, updatedAt: ts,
-        })
-        const newId = getInsertId(res)
-        shotToId.set(sb.shot_number, newId)
-        await syncStoryboardCharacters(newId, sb.character_ids || [])
-        await syncStoryboardProps(newId, sb.prop_ids || [])
+      if (replace_existing) {
+        draft.rows.clear()
+        draft.rejectedShots.clear()
       }
+      for (const shot of storyboards) {
+        draft.rows.set(shot.shot_number, shot)
+        draft.rejectedShots.delete(shot.shot_number)
+      }
+      return { count: draft.rows.size, message: 'Saved to draft; call finish_storyboards after the final batch.' }
     }
 
-    // 整集时长 = 当前全部存活分镜时长之和（分批保存时不能再按单批累加）
-    const allRows = await db.select().from(schema.storyboards)
-      .where(eq(schema.storyboards.episodeId, episodeId))
-    const totalDuration = allRows
-      .filter(sb => !sb.deletedAt)
-      .reduce((sum, sb) => sum + (sb.duration || 0), 0)
-
-    await db.update(schema.episodes)
-      .set({ duration: Math.ceil(totalDuration / 60), updatedAt: ts })
-      .where(eq(schema.episodes.id, episodeId))
-
-    logTaskSuccess('StoryboardTool', 'save-complete', {
-      episodeId,
-      count: storyboards.length,
-      totalDuration,
+    // Direct tool callers still get an atomic save.
+    return db.transaction(() => {
+      validateDraftRows(startStoryboardDraft(ids.episodeId, ids.dramaId), storyboards, state.script, true)
+      if (replace_existing) for (const shot of state.shots) removeStoryboard(shot.id)
+      const ts = now()
+      for (const row of storyboards) {
+        const previous = replace_existing ? undefined : state.shots.find(shot => shot.storyboardNumber === row.shot_number)
+        writeStoryboard(ids.episodeId, row, ts, row.shot_number, undefined, previous?.id)
+      }
+      updateEpisodeDuration(ids.episodeId, ts)
+      return { count: storyboards.length }
     })
-    return { message: `Saved ${storyboards.length} storyboards`, count: storyboards.length, total_duration: totalDuration }
   },
 })
+
+const finishStoryboards = createTool({
+  id: 'finish_storyboards',
+  description: 'Mark the staged storyboard as complete once all intended shots are saved. Pass the total number of shots in the draft.',
+  inputSchema: z.object({ count: z.number().int().positive() }),
+  execute: async ({ count }, context) => {
+    const draft = context?.requestContext?.get('storyboardDraft' as never) as StoryboardDraft | undefined
+    if (!draft || draft.rejectedShots.size || draft.rows.size !== count || Array.from({ length: draft.rows.size }, (_, i) => i + 1).some(n => !draft.rows.has(n))) {
+      return { error: 'Draft is incomplete. Save the missing shots using consecutive shot numbers.' }
+    }
+    draft.finished = true
+    return { count, ready_for_review: true }
+  },
+})
+
 
 const updateStoryboard = createTool({
   id: 'update_storyboard',
@@ -383,6 +521,7 @@ const updateStoryboard = createTool({
     duration: z.number().optional(),
   }),
   execute: async ({ storyboard_id, ...fields }, context) => {
+    if (context?.requestContext?.get('storyboardDraft' as never)) return { error: 'Use save_storyboards to revise draft shots' }
     const ids = requireIds(context)
     if ('error' in ids) return ids
     const { episodeId, dramaId } = ids
@@ -455,4 +594,4 @@ const updateStoryboard = createTool({
   },
 })
 
-export const storyboardTools = { readStoryboardContext, saveStoryboards, updateStoryboard }
+export const storyboardTools = { readStoryboardContext, saveStoryboards, finishStoryboards, updateStoryboard }

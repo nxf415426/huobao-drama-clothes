@@ -489,11 +489,12 @@
               <span class="tag mono">{{ t('episode.sb.segmentStat', { n: sbs.length, dur: totalDuration }) }}</span>
               <span class="tag mono" :title="t('episode.vid.aspectRatio')">{{ dramaAspectRatio }}</span>
               <div class="ml-auto flex gap-1">
-                <button class="btn btn-sm" :disabled="rn" @click="doBreakdown">
+                <button class="btn btn-sm" :disabled="rn" @click="doBreakdown()">
                   <Loader2 v-if="rt === 'storyboard_breaker'" :size="11" class="animate-spin" />
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                   {{ sbs.length ? t('episode.sb.rebreak') : t('episode.sb.startBreak') }}
                 </button>
+                <button v-if="shotScriptScene(selectedSb)" class="btn btn-sm" :disabled="rn" @click="doBreakdown(shotScriptScene(selectedSb))">{{ t('costume.redoScene') }} {{ shotScriptScene(selectedSb) }}</button>
                 <button class="btn btn-sm" :disabled="videoPromptBatch.running || !sbs.length" @click="batchVideoPrompts">
                   <Loader2 v-if="videoPromptBatch.running" :size="11" class="animate-spin" />
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
@@ -519,7 +520,7 @@
               <div class="empty-title">{{ t('episode.sb.emptyTitle') }}</div>
               <div class="empty-desc">{{ t('episode.sb.emptyDesc') }}</div>
               <div class="locked-config-banner">{{ t('episode.vid.lockedModel') }}{{ effectiveVideoModelLabel }}</div>
-              <button class="btn btn-primary" :disabled="rn" @click="doBreakdown">
+              <button class="btn btn-primary" :disabled="rn" @click="doBreakdown()">
                 <Loader2 v-if="rt === 'storyboard_breaker'" :size="13" class="animate-spin" />
                 <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                 {{ t('episode.sb.startBreak') }}
@@ -633,6 +634,26 @@
                       <span class="video-inspector-label">{{ t('episode.ref.title') }}</span>
                       <span class="tag mono">{{ t('episode.ref.boundCount', { bound: refBindableAssets.filter(a => a.bound).length, total: refBindableAssets.length }) }}</span>
                     </div>
+                    <p v-if="selectedShotIssue" class="storyboard-ref-meta" role="status">{{ selectedShotIssue }}</p>
+                    <p v-if="videoConfigIssue" class="storyboard-ref-meta" role="status">
+                      {{ videoConfigIssue }} <NuxtLink to="/settings">{{ t('layout.banner.goSettings') }}</NuxtLink>
+                    </p>
+                    <label v-if="scriptScenes.length" class="field">
+                      <span class="field-label">{{ t('costume.scriptScene') }}</span>
+                      <select class="input" :value="shotScriptScene(selectedSb)" :disabled="costumeSaving" @change="saveShotCostume(selectedSb, 'script_scene_key', $event.target.value || null, $event.target)">
+                        <option value="">{{ t('costume.unassigned') }}</option>
+                        <option v-for="scene in scriptScenes" :key="scene.key" :value="scene.key">{{ scene.key }} {{ scene.title }}</option>
+                      </select>
+                    </label>
+                    <label v-for="char in getStoryboardCharacters(selectedSb).filter(c => characterCostumes(c).length || selectedSb.costume_overrides?.[c.id])" :key="char.id" class="field">
+                      <span class="field-label">{{ char.name }} · {{ t('costume.shotOverride') }}</span>
+                      <select class="input" :value="selectedSb.costume_overrides?.[char.id] || ''" :disabled="costumeSaving" @change="saveCostumeOverride(selectedSb, char, $event.target)">
+                        <option v-if="selectedSb.costume_overrides?.[char.id] && !validCostumeId(char, selectedSb.costume_overrides[char.id])" :value="selectedSb.costume_overrides[char.id]" disabled>{{ t('costume.invalidLook', { name: char.name }) }}</option>
+                        <option value="">{{ t('costume.inherit', { name: inheritedCostumeName(selectedSb, char) }) }}</option>
+                        <option value="default">{{ t('costume.default') }}</option>
+                        <option v-for="look in characterCostumes(char)" :key="look.id" :value="look.id">{{ look.name }}</option>
+                      </select>
+                    </label>
                     <div class="storyboard-ref-list is-embedded">
                       <template v-for="g in REF_KINDS" :key="g.kind">
                         <div v-if="refBindableAssets.filter(a => a.kind === g.kind).length" class="storyboard-ref-group">
@@ -666,6 +687,26 @@
                       </template>
                       <div v-if="!refBindableAssets.length" class="storyboard-ref-empty">{{ t('episode.ref.empty') }}</div>
                     </div>
+                  </section>
+                  <section class="video-inspector-section">
+                    <label class="field">
+                      <span class="field-label">{{ t('continuity.title') }}</span>
+                      <input v-model.trim="continuityKeywords" class="input" :placeholder="t('continuity.keywords')" maxlength="200" @input="continuityResult = null" />
+                    </label>
+                    <input v-model.trim="continuityAliases" class="input" :aria-label="t('continuity.aliases')" :placeholder="t('continuity.aliases')" maxlength="120" @input="continuityResult = null" />
+                    <div class="costume-row">
+                      <button class="btn btn-sm" :disabled="continuityBusy || !continuityKeywords" @click="checkContinuity(false)">{{ t('continuity.search') }}</button>
+                      <button class="btn btn-sm" :disabled="continuityBusy || !continuityKeywords" @click="checkContinuity(true)">{{ t('continuity.analyze') }}</button>
+                    </div>
+                    <template v-if="continuityResult">
+                      <p v-if="!continuityResult.evidence.length" class="dim">{{ t('continuity.empty') }}</p>
+                      <p v-else-if="continuityResult.analyzed && !continuityResult.findings.length" class="dim">{{ t('continuity.noFindings') }}</p>
+                      <div v-for="source in continuityResult.evidence" :key="source.id" class="storyboard-ref-meta">
+                        <strong>{{ t('continuity.fromEpisode', { n: source.episode_number }) }} · {{ source.scene_key }} {{ source.title }}</strong>
+                        <p>{{ source.quote }}</p>
+                        <p v-for="finding in continuityResult.findings.filter(item => item.evidence_id === source.id)" :key="finding.message">{{ finding.message }}</p>
+                      </div>
+                    </template>
                   </section>
                 </div>
 
@@ -800,7 +841,7 @@
                       >
                         <img v-if="asset.ready" :src="thumbOf(assetImageSrc({ imageUrl: asset.imageUrl }))" :alt="asset.name" loading="lazy" @error="thumbFallback($event, assetImageSrc({ imageUrl: asset.imageUrl }))" />
                         <span v-else class="video-bound-ref-empty">{{ asset.kind === 'scene' ? t('episode.ref.shortScene') : asset.kind === 'prop' ? t('episode.ref.shortProp') : t('episode.ref.shortChar') }}</span>
-                        <small>{{ asset.name }}</small>
+                        <small>{{ asset.name }}<template v-if="asset.kind === 'character'"> · {{ asset.meta }}</template></small>
                       </button>
                     </div>
                     <div v-else class="video-bound-refs-empty">{{ t('episode.inspector.noBoundRefs') }}</div>
@@ -1215,6 +1256,31 @@
               </section>
             </div>
 
+            <section v-if="assetDetail.type === 'character'" class="asset-detail-prompt-panel">
+              <div class="asset-detail-section-title">{{ t('costume.title') }}</div>
+              <div v-for="look in characterCostumes(assetDetail.item)" :key="look.id" class="costume-row">
+                <img :src="assetImageSrc({ imageUrl: look.image_url })" :alt="look.name" class="costume-thumb" />
+                <span>{{ look.name }}</span>
+                <button type="button" class="btn btn-sm" :disabled="costumeSaving" @click="removeCostume(assetDetail.item, look.id)">{{ t('costume.remove') }}</button>
+              </div>
+              <div class="costume-row">
+                <input v-model.trim="costumeName" class="input" :placeholder="t('costume.name')" :aria-label="t('costume.name')" maxlength="60" />
+                <button type="button" class="btn btn-sm" :disabled="!costumeName || costumeSaving" @click="costumePicker.click()">{{ t('costume.upload') }}</button>
+                <input ref="costumePicker" type="file" accept="image/*" hidden @change="uploadCostume(assetDetail.item, $event.target)" />
+              </div>
+              <p v-if="!scriptScenes.length" class="dim">{{ t('costume.sceneHint') }}</p>
+              <template v-else>
+                <label v-for="scene in scriptScenes.filter(s => characterCostumes(assetDetail.item).length || episode?.scene_costumes?.[s.key]?.[assetDetail.item.id])" :key="scene.key" class="field">
+                  <span class="field-label">{{ scene.key }} {{ scene.title }}</span>
+                  <select class="input" :value="episode?.scene_costumes?.[scene.key]?.[assetDetail.item.id] || ''" :disabled="costumeSaving" @change="saveSceneCostume(scene.key, assetDetail.item, $event.target)">
+                    <option v-if="episode?.scene_costumes?.[scene.key]?.[assetDetail.item.id] && !validCostumeId(assetDetail.item, episode.scene_costumes[scene.key][assetDetail.item.id])" :value="episode.scene_costumes[scene.key][assetDetail.item.id]" disabled>{{ t('costume.invalidLook', { name: assetDetail.item.name }) }}</option>
+                    <option value="">{{ t('costume.default') }}</option>
+                    <option v-for="look in characterCostumes(assetDetail.item)" :key="look.id" :value="look.id">{{ look.name }}</option>
+                  </select>
+                </label>
+              </template>
+            </section>
+
             <section class="asset-detail-prompt-panel">
               <div class="asset-detail-section-title">
                 <span>{{ assetDetail.type === 'character' ? t('episode.asset.finalPromptTurnaround') : assetDetail.type === 'scene' ? t('episode.asset.finalPromptFixed') : t('episode.asset.finalPromptWhiteBg') }}</span>
@@ -1412,6 +1478,37 @@
         </div>
       </div>
 
+      <div v-if="breakdownDraft" class="overlay">
+        <div class="dialog batch-video-dialog" role="dialog" aria-modal="true" :aria-label="t('costume.reviewDraft')">
+          <h3>{{ t('costume.reviewDraft') }} {{ breakdownDraft.scene_key || '' }}</h3>
+          <div style="max-height: 55vh; overflow: auto">
+            <p>{{ t('costume.removedShots', { count: breakdownDraft.removed.length }) }}</p>
+            <ul v-if="breakdownDraft.removed.length">
+              <li v-for="shot in breakdownDraft.removed" :key="shot.number" class="draft-shot-preview">
+                <strong>#{{ shot.number }} {{ shot.title }} · {{ shot.duration || 10 }}s</strong>
+                <span v-if="shot.has_video"> · {{ t('costume.hasVideo') }}</span>
+                <span v-if="shot.has_override"> · {{ t('costume.shotOverride') }}</span>
+                <p v-if="shot.description">{{ shot.description }}</p>
+                <p v-if="shot.video_prompt" class="draft-shot-prompt">{{ shot.video_prompt }}</p>
+              </li>
+            </ul>
+            <p>{{ t('costume.newShots', { count: breakdownDraft.added.length }) }}</p>
+            <ul>
+              <li v-for="shot in breakdownDraft.added" :key="shot.number" class="draft-shot-preview">
+                <strong>#{{ shot.number }} {{ shot.title }} · {{ shot.duration || 10 }}s</strong>
+                <span v-if="shot.retains_override"> · {{ t('costume.retainedOverride') }}</span>
+                <p v-if="shot.description">{{ shot.description }}</p>
+                <p v-if="shot.video_prompt" class="draft-shot-prompt">{{ shot.video_prompt }}</p>
+              </li>
+            </ul>
+          </div>
+          <div class="dialog-actions">
+            <button class="btn" :disabled="draftSaving" @click="breakdownDraft = null">{{ t('common.cancel') }}</button>
+            <button class="btn btn-primary" :disabled="draftSaving" @click="applyBreakdownDraft">{{ t('costume.applyDraft') }}</button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="batchVideoConfirm.open" class="overlay" @click.self="batchVideoConfirm.open = false">
         <div class="dialog batch-video-dialog">
           <header class="dialog-head">
@@ -1422,6 +1519,8 @@
           </header>
           <div class="dialog-body batch-video-body">
             <div class="batch-video-row"><span>{{ t('episode.vid.confirmShots') }}</span><strong>{{ t('episode.vid.confirmShotsValue', { n: batchVideoConfirm.targets.length }) }}</strong></div>
+            <p v-for="blocked in batchVideoConfirm.blocked" :key="blocked.id" role="status">#{{ blocked.number }} · {{ blocked.error }}</p>
+            <NuxtLink v-if="videoConfigIssue" to="/settings">{{ t('layout.banner.goSettings') }}</NuxtLink>
             <div class="batch-video-row"><span>{{ t('episode.vid.confirmTotal') }}</span><strong>{{ t('episode.vid.confirmApprox', { n: batchVideoTotalDuration }) }}</strong></div>
             <div class="batch-video-row"><span>{{ t('episode.vid.confirmModel') }}</span><strong>{{ effectiveVideoModelLabel || t('episode.vid.defaultModel') }}</strong></div>
             <div class="batch-video-row"><span>{{ t('episode.vid.confirmResolution') }}</span><strong>{{ episodeResolutionLabel }}</strong></div>
@@ -1429,7 +1528,7 @@
           </div>
           <footer class="dialog-foot">
             <button class="btn" @click="batchVideoConfirm.open = false">{{ t('common.cancel') }}</button>
-            <button class="btn btn-primary" @click="confirmBatchVideos">{{ t('episode.vid.confirmStart', { n: batchVideoConfirm.targets.length }) }}</button>
+            <button class="btn btn-primary" :disabled="!batchVideoConfirm.targets.length" @click="confirmBatchVideos">{{ t('episode.vid.confirmStart', { n: batchVideoConfirm.targets.length }) }}</button>
           </footer>
         </div>
       </div>
@@ -1470,6 +1569,7 @@ const dramaId = Number(route.params.id)
 const episodeNumber = Number(route.params.episodeNumber)
 
 const drama = ref(null), episode = ref(null), chars = ref([]), scenes = ref([]), propItems = ref([]), sbs = ref([]), mergeData = ref(null)
+const scriptScenes = ref([])
 // 工作台面板位置记忆（按剧集隔离）：仅页面刷新(reload)时恢复到上次所在步骤；
 // 从列表/详情页点击进入时始终默认「剧本」面板
 const PANEL_STORE_KEY = `huobao:workbench:panel:${dramaId}:${episodeNumber}`
@@ -1681,6 +1781,7 @@ function closeImageViewer() {
 
 function openAssetDetail(type, item) {
   if (!item) return
+  costumeName.value = ''
   assetDetail.value = { open: true, type, item }
   assetDetailDraft.value = {
     appearance: item.appearance || '',
@@ -1995,6 +2096,10 @@ function canRecoverVideo(id) {
   return !!task && task.status === 'failed' && task.error_code !== 'generation_failed'
     && !!(task.task_id || task.result_url)
 }
+function isUnknownVideoSubmission(id) {
+  const task = latestVideoTask(id)
+  return task?.status === 'failed' && task.error_code === 'submission_unknown' && !task.task_id && !task.result_url
+}
 function videoAwaitingDelivery(sb) {
   const task = latestVideoTask(sb?.id)
   return !!task && (!!task.result_url || task.error_code === 'delivery_failed' || task.stage === 'transferring')
@@ -2201,6 +2306,7 @@ const selectedVideoConfig = computed(() => {
     .filter(config => config.is_active)
     .sort((a, b) => (b.priority || 0) - (a.priority || 0))[0]
 })
+const videoConfigIssue = computed(() => selectedVideoConfig.value ? '' : t('layout.banner.missing', { types: t('common.serviceType.video') }))
 const isWan3Video = computed(() => selectedVideoConfig.value?.provider === 'aliyun'
   || bareModelName(videoModel.value).startsWith('wan3.0-video'))
 
@@ -2222,10 +2328,30 @@ const effectiveVideoDuration = computed(() => Number(selectedSb.value?.duration 
 const batchVideoTotalDuration = computed(() =>
   batchVideoConfirm.value.targets.reduce((sum, sb) => sum + (Number(sb.duration) || 5), 0))
 
-function openBatchVideoConfirm(pool) {
+async function openBatchVideoConfirm(pool) {
   const targets = pool.filter(s => !isPendingVideo(s.id))
   if (!targets.length) { toast.info(t('episode.vid.noneToGenerate')); return }
-  batchVideoConfirm.value = { open: true, targets }
+  const errors = new Map()
+  const candidates = []
+  for (const sb of targets) {
+    if (canRecoverVideo(sb.id)) continue
+    if (isUnknownVideoSubmission(sb.id)) { errors.set(sb.id, t('episode.recovery.unknownSubmission')); continue }
+    if (videoConfigIssue.value) { errors.set(sb.id, videoConfigIssue.value); continue }
+    const check = prepareShotVideo(sb)
+    if (check.error) errors.set(sb.id, check.error)
+    else candidates.push(check.request)
+  }
+  try {
+    for (let offset = 0; offset < candidates.length; offset += 100) {
+      const results = await taskAPI.videoPreflight(candidates.slice(offset, offset + 100))
+      for (const result of results) if (result.error) errors.set(result.storyboard_id, result.error)
+    }
+  } catch (error) { toastError(error); return }
+  batchVideoConfirm.value = {
+    open: true,
+    targets: targets.filter(sb => !errors.has(sb.id)),
+    blocked: targets.filter(sb => errors.has(sb.id)).map(sb => ({ id: sb.id, number: sb.storyboard_number, error: errors.get(sb.id) })),
+  }
 }
 function batchVideos() {
   // 选择模式且有勾选 → 仅所选（允许重出已完成镜头）；否则全部未完成（待生成+失败）
@@ -2611,6 +2737,26 @@ const currentSubStageLabel = computed(() => currentStageLabel.value)
 
 const totalDuration = computed(() => sbs.value.reduce((s, sb) => s + (sb.duration || 10), 0))
 const selectedSb = ref(null)
+const continuityKeywords = ref('')
+const continuityAliases = ref('')
+const continuityResult = ref(null)
+const continuityBusy = ref(false)
+watch(() => selectedSb.value?.id, () => { continuityKeywords.value = ''; continuityAliases.value = ''; continuityResult.value = null })
+
+async function checkContinuity(analyze) {
+  const id = selectedSb.value?.id
+  const keywords = continuityKeywords.value
+  const aliases = continuityAliases.value
+  if (!id || !keywords) return
+  continuityBusy.value = true
+  try {
+    const result = await api.post('/agent/continuity/check', {
+      storyboard_id: id, keywords, aliases, analyze, model: chatModelOverride(), config_id: chatConfigId(),
+    })
+    if (selectedSb.value?.id === id && continuityKeywords.value === keywords && continuityAliases.value === aliases) continuityResult.value = result
+  } catch (error) { toastError(error) }
+  finally { continuityBusy.value = false }
+}
 const selectedVideoTaskNumber = computed(() => {
   const index = videoTaskRows.value.findIndex(task => String(task.id) === String(selectedSb.value?.id))
   return index >= 0 ? index + 1 : 0
@@ -2704,6 +2850,7 @@ async function refresh() {
       episode.value = ep
       try { chars.value = await episodeAPI.characters(ep.id) } catch { chars.value = [] }
       try { scenes.value = await episodeAPI.scenes(ep.id) } catch { scenes.value = [] }
+      scriptScenes.value = await episodeAPI.scriptScenes(ep.id)
       try { propItems.value = await episodeAPI.props(ep.id) } catch { propItems.value = [] }
       sbs.value = await episodeAPI.storyboards(ep.id)
       selectedVideoSbIds.value = selectedVideoSbIds.value.filter(id => sbs.value.some(sb => sb.id === id))
@@ -2731,7 +2878,13 @@ async function refresh() {
 }
 
 function saveRaw() { episodeAPI.update(epId.value, { content: localRaw.value }); episode.value.content = localRaw.value }
-function saveScr() { episodeAPI.update(epId.value, { script_content: localScript.value }); episode.value.script_content = localScript.value }
+function saveScr() {
+  episodeAPI.update(epId.value, { script_content: localScript.value })
+    .then(() => episodeAPI.scriptScenes(epId.value))
+    .then(value => { scriptScenes.value = value })
+    .catch(toastError)
+  episode.value.script_content = localScript.value
+}
 // 发给 Agent 的 message 是功能性提示词而非 UI 文案：产出语言由后端全局「内容语言」指令控制，
 // 这里保持中文不随界面语言变化
 function doRewrite() { saveRaw(); runAgent('script_rewriter', '请读取剧本并改写为格式化剧本，然后保存', dramaId, epId.value, refresh, chatModelOverride(), chatConfigId()) }
@@ -2874,7 +3027,10 @@ function pollVideoPromptBatch(attempts = 240) {
   }
   setTimeout(() => tick(attempts), 2500)
 }
-function doBreakdown() {
+const breakdownDraft = ref(null)
+const draftSaving = ref(false)
+
+function doBreakdown(sceneKey) {
   const charList = chars.value.length
     ? chars.value.map(c => `${c.name}(ID:${c.id})`).join('、')
     : '（当前集还没有角色）'
@@ -2895,7 +3051,17 @@ function doBreakdown() {
 - 每个镜头必须根据剧本内容，从上述当前集已有角色中选出出场的角色绑定 character_ids（ID 必须来自上述列表；有角色出场就必须绑定，不要遗漏）
 - 每个镜头尽量匹配上述已有场景填写 scene_id（ID 必须来自上述列表），不要凭空创造新场景
 - 每个镜头出现关键道具（被使用、交接、特写或在画面中明显可见）时，从上述当前集已有道具中绑定 prop_ids（ID 必须来自上述列表）；没有道具出现可传空数组
-- 只有纯环境空镜头才可以不绑定角色`, dramaId, epId.value, onBreakdownDone, chatModelOverride(), chatConfigId())
+- 只有纯环境空镜头才可以不绑定角色`, dramaId, epId.value, data => { breakdownDraft.value = data.storyboard_draft }, chatModelOverride(), chatConfigId(), sceneKey)
+}
+
+async function applyBreakdownDraft() {
+  draftSaving.value = true
+  try {
+    await api.post('/agent/storyboard-drafts/commit', { token: breakdownDraft.value.token, episode_id: epId.value })
+    breakdownDraft.value = null
+    await onBreakdownDone()
+  } catch (error) { toastError(error) }
+  finally { draftSaving.value = false }
 }
 
 /** 拆分完成后刷新并自动补齐缺失的视频提示词（兜住 Agent 漏写/截断） */
@@ -3159,21 +3325,118 @@ function formatHistoryTime(iso) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+const costumeName = ref('')
+const costumePicker = ref(null)
+const costumeSaving = ref(false)
+
+function characterCostumes(char) {
+  return char?.costume_variants || []
+}
+
+function shotScriptScene(sb) {
+  const key = sb?.script_scene_key
+  return scriptScenes.value.some(scene => scene.key === key) ? key : ''
+}
+
+function validCostumeId(char, id) {
+  return id === 'default' || characterCostumes(char).some(look => look.id === id) ? id : ''
+}
+
+function inheritedCostumeId(sb, char) {
+  return validCostumeId(char, episode.value?.scene_costumes?.[shotScriptScene(sb)]?.[char.id])
+}
+
+function inheritedCostumeName(sb, char) {
+  const look = characterCostumes(char).find(look => look.id === inheritedCostumeId(sb, char))
+  return look?.name || t('costume.default')
+}
+
+function shotCharacterLook(sb, char) {
+  const id = validCostumeId(char, sb?.costume_overrides?.[char.id]) || inheritedCostumeId(sb, char)
+  return characterCostumes(char).find(look => look.id === id)
+}
+
+function shotCharacterSource(sb, char) {
+  const look = shotCharacterLook(sb, char)
+  const override = validCostumeId(char, sb?.costume_overrides?.[char.id])
+  if (override) return t('costume.sourceOverride', { name: look?.name || t('costume.default') })
+  if (look) return t('costume.sourceScene', { name: look.name })
+  return t('costume.default')
+}
+
+function shotCharacterImage(sb, char) {
+  return shotCharacterLook(sb, char)?.image_url || char.image_url || char.imageUrl || ''
+}
+
+async function saveCostumeChange(save, reset) {
+  costumeSaving.value = true
+  try { await save() } catch (error) {
+    reset?.()
+    toastError(error)
+  } finally { costumeSaving.value = false }
+}
+
+async function updateCharacterCostumes(char, looks) {
+  await characterAPI.update(char.id, { costume_variants: looks })
+  char.costume_variants = looks
+  const current = chars.value.find(item => item.id === char.id)
+  if (current) current.costume_variants = looks
+}
+
+function uploadCostume(char, input) {
+  const file = input.files?.[0]
+  input.value = ''
+  const name = costumeName.value.trim()
+  if (!file || !name) return
+  return saveCostumeChange(async () => {
+    const image = await uploadAPI.image(file)
+    // getRandomValues also works for deployments served over plain HTTP.
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    bytes[6] = (bytes[6] & 15) | 64
+    bytes[8] = (bytes[8] & 63) | 128
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+    const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    await updateCharacterCostumes(char, [...characterCostumes(char), { id, name, image_url: image.path }])
+    costumeName.value = ''
+  })
+}
+
+function removeCostume(char, id) {
+  if (!window.confirm(t('costume.removeConfirm'))) return
+  return saveCostumeChange(() => updateCharacterCostumes(char, characterCostumes(char).filter(look => look.id !== id)))
+}
+
+function saveSceneCostume(key, char, select) {
+  const ep = episode.value
+  const previous = ep.scene_costumes?.[key]?.[char.id] || ''
+  const choices = { ...ep.scene_costumes?.[key] }
+  if (select.value) choices[char.id] = select.value
+  else delete choices[char.id]
+  const settings = { ...ep.scene_costumes, [key]: choices }
+  return saveCostumeChange(async () => {
+    await episodeAPI.update(ep.id, { scene_costumes: settings })
+    episode.value.scene_costumes = settings
+  }, () => { select.value = previous })
+}
+
+function saveShotCostume(sb, field, value, select, previous = shotScriptScene(sb)) {
+  return saveCostumeChange(async () => {
+    await storyboardAPI.update(sb.id, { [field]: value })
+    const current = sbs.value.find(item => item.id === sb.id)
+    if (current) current[field] = value
+  }, () => { select.value = previous })
+}
+
+function saveCostumeOverride(sb, char, select) {
+  const choices = { ...sb.costume_overrides }
+  const previous = choices[char.id] || ''
+  if (select.value) choices[char.id] = select.value
+  else delete choices[char.id]
+  return saveShotCostume(sb, 'costume_overrides', choices, select, previous)
+}
+
 function getShotReferenceImages(sb) {
-  const refs = []
-  const pushRef = (value) => {
-    if (!value || refs.includes(value) || refs.length >= refImageLimit.value) return
-    refs.push(value)
-  }
-  const scene = getStoryboardScene(sb)
-  pushRef(scene?.image_url || scene?.imageUrl)
-  for (const char of getStoryboardCharacters(sb)) {
-    pushRef(char?.image_url || char?.imageUrl)
-  }
-  for (const prop of getStoryboardProps(sb)) {
-    pushRef(prop?.image_url || prop?.imageUrl)
-  }
-  return refs
+  return buildShotReferences(sb).images
 }
 
 // 右侧参考素材面板：本集全部可绑定素材（场景单选、角色/道具多选），bound 标记是否已绑定
@@ -3181,14 +3444,14 @@ function getShotReferenceImages(sb) {
 function shotBindableAssets(sb) {
   const out = []
   for (const char of visualChars.value) {
-    const imageUrl = char.image_url || char.imageUrl || ''
+    const imageUrl = shotCharacterImage(sb, char)
     out.push({
       key: `character-${char.id}`,
       id: char.id,
       kind: 'character',
       typeLabel: t('common.role'),
       name: char.name || t('episode.asset.unnamedChar'),
-      meta: char.role || t('episode.asset.charPortrait'),
+      meta: shotCharacterSource(sb, char),
       imageUrl,
       ready: !!imageUrl,
       bound: getStoryboardCharacterIds(sb).includes(char.id),
@@ -3233,7 +3496,13 @@ const refBindableAssets = computed(() => {
 })
 
 // 右栏「绑定参考图」：当前分镜已绑定素材（生成时作为参考图提交），按分组顺序平铺展示
-const boundRefAssets = computed(() => refBindableAssets.value.filter(a => a.bound))
+const boundRefAssets = computed(() => {
+  const { images } = buildShotReferences(selectedSb.value)
+  return refBindableAssets.value.filter(a => a.bound && images.includes(a.imageUrl))
+    .sort((a, b) => images.indexOf(a.imageUrl) - images.indexOf(b.imageUrl))
+})
+
+const selectedShotIssue = computed(() => selectedSb.value ? prepareShotVideo(selectedSb.value).error : '')
 
 // 参考面板分组顺序（kind code 驱动，label 渲染时求值）
 const REF_KINDS = computed(() => ([
@@ -3268,7 +3537,7 @@ const mentionOptions = computed(() => {
       value: c.name,
       kind: 'character',
       group: t('common.role'),
-      image: thumbOf(assetImageSrc(c)),
+      image: thumbOf(assetImageSrc({ imageUrl: shotCharacterImage(sb, c) })),
     })),
     ...getStoryboardCharacters(sb).filter(c => c.voice_audio_url || c.voiceAudioUrl).map(c => ({
       label: c.name,
@@ -3296,31 +3565,32 @@ const mentionOptions = computed(() => {
 })
 
 // 按参考图顺序（场景图在前、角色图居中、道具图在后）为 @名字 建立索引映射，供视频提示词引用替换
-function getShotReferenceIndexMap(sb) {
-  const ordered = []
-  const seen = new Set()
+function buildShotReferences(sb) {
+  const images = []
+  const nameToIndex = Object.create(null)
   const push = (name, url) => {
-    if (!url || seen.has(url) || ordered.length >= refImageLimit.value) return
-    seen.add(url)
-    ordered.push({ name, imageUrl: url })
+    if (!url) return
+    let index = images.indexOf(url)
+    if (index === -1) {
+      if (images.length >= refImageLimit.value) return
+      index = images.push(url) - 1
+    }
+    if (name && !(name in nameToIndex)) nameToIndex[name] = index + 1
   }
   const scene = getStoryboardScene(sb)
   push(scene?.location || '', scene?.image_url || scene?.imageUrl)
   for (const char of getStoryboardCharacters(sb)) {
-    push(char.name || '', char?.image_url || char?.imageUrl)
+    push(char.name || '', shotCharacterImage(sb, char))
   }
   for (const prop of getStoryboardProps(sb)) {
     push(prop.name || '', prop?.image_url || prop?.imageUrl)
   }
-  const nameToIndex = {}
-  ordered.forEach((a, i) => { if (a.name && !(a.name in nameToIndex)) nameToIndex[a.name] = i + 1 })
-  return nameToIndex
+  return { images, nameToIndex }
 }
 
 // 将视频提示词里的 @名字 替换为 @图片N名字（N 为参考图序号，1 起），生成时使用
-function resolveVideoPromptRefs(sb) {
+function resolveVideoPromptRefs(sb, map) {
   const prompt = sb.video_prompt || sb.videoPrompt || ''
-  const map = getShotReferenceIndexMap(sb)
   const names = Object.keys(map).sort((a, b) => b.length - a.length)
   if (!names.length) return prompt
   return prompt.replace(/@([^\s@#]+)/g, (m, raw) => {
@@ -3331,6 +3601,42 @@ function resolveVideoPromptRefs(sb) {
     }
     return m
   })
+}
+
+function prepareShotVideo(sb) {
+  const scene = shotScriptScene(sb)
+  for (const char of getStoryboardCharacters(sb)) {
+    const override = sb.costume_overrides?.[char.id]
+    const inherited = episode.value?.scene_costumes?.[scene]?.[char.id]
+    if ((override && !validCostumeId(char, override)) || (!override && inherited && !validCostumeId(char, inherited))) {
+      return { error: t('costume.invalidLook', { name: char.name }) }
+    }
+    const hasSceneBinding = Object.values(episode.value?.scene_costumes || {}).some(choices => choices?.[char.id])
+    if (!scene && !override && (scriptScenes.value.length || sb.script_scene_key || hasSceneBinding)
+        && (characterCostumes(char).length || hasSceneBinding)) {
+      return { error: t('costume.missingScene', { name: char.name }) }
+    }
+    if (!shotCharacterImage(sb, char)) return { error: t('costume.unresolvedRef', { name: char.name }) }
+  }
+  const { images, nameToIndex } = buildShotReferences(sb)
+  // The model's reference limit must not silently drop a bound character.
+  for (const char of getStoryboardCharacters(sb)) {
+    if (!images.includes(shotCharacterImage(sb, char))) return { error: t('costume.unresolvedRef', { name: char.name }) }
+  }
+  const prompt = resolveVideoPromptRefs(sb, nameToIndex)
+  // A manually written numbered mention can still point to the wrong image after bindings change.
+  const names = Object.keys(nameToIndex).sort((a, b) => b.length - a.length)
+  const mismatched = [...prompt.matchAll(/@图片(\d+)([^\s@#]*)/g)].find(match => {
+    const name = names.find(candidate => match[2].startsWith(candidate))
+    return name && Number(match[1]) !== nameToIndex[name]
+  })
+  if (mismatched) return { error: t('costume.unresolvedRef', { name: mismatched[0] }) }
+  const invalidIndex = [...prompt.matchAll(/@图片(\d+)/g)].find(match => Number(match[1]) < 1 || Number(match[1]) > images.length)
+  if (invalidIndex) return { error: t('costume.unresolvedRef', { name: invalidIndex[0] }) }
+  const unresolved = [...prompt.matchAll(/@([^\s@#]+)/g)].find(match => !/^图片\d+/.test(match[1]))
+  if (unresolved) return { error: t('costume.unresolvedRef', { name: unresolved[0] }) }
+  if (!prompt && !images.length) return { error: t('episode.vid.needRefOrPrompt') }
+  return { request: { storyboard_id: sb.id, prompt, reference_image_urls: images } }
 }
 
 // 分镜时长（视频生成参数区直接编辑并保存到分镜）：
@@ -3387,30 +3693,27 @@ function uploadAssetImage(kind, id) {
 
 async function genVid(sb, opts = {}) {
   if (!opts.forceNew && canRecoverVideo(sb.id)) return recoverVideo(sb)
+  if (videoConfigIssue.value) { toast.error(videoConfigIssue.value); return }
   const latest = latestVideoTask(sb.id)
   const forceNew = opts.forceNew || latest?.status === 'failed'
-  if (forceNew && !window.confirm(t('episode.recovery.confirmNew'))) return
-  const referenceImages = getShotReferenceImages(sb)
-  // 参考素材完全来自分镜绑定的角色/场景/道具图片
+  const unknownSubmission = isUnknownVideoSubmission(sb.id)
+  if (unknownSubmission && opts.silent) { toast.error(t('episode.recovery.unknownSubmission')); return }
+  if (forceNew && !window.confirm(t(unknownSubmission ? 'episode.recovery.confirmUnknown' : 'episode.recovery.confirmNew'))) return
+  const checked = prepareShotVideo(sb)
+  if (checked.error) { toast.error(checked.error); return }
   const params = {
-    storyboard_id: sb.id,
+    ...checked.request,
     drama_id: dramaId,
-    prompt: resolveVideoPromptRefs(sb),
     duration: Number(sb.duration || 10),
     aspect_ratio: dramaAspectRatio.value,
     generate_audio: true,
     model: bareModelName(videoModel.value) || undefined,
     config_id: ownerConfigId(videoModelOptions.value, videoModel.value),
-    reference_image_urls: referenceImages,
-  }
-  if (!params.prompt && !referenceImages.length) {
-    toast.error(t('episode.vid.needRefOrPrompt'))
-    return
   }
   try {
     delete failedVideoMessages.value[sb.id]
     if (!isPendingVideo(sb.id)) pendingVideoIds.value.push(sb.id)
-    const generation = await taskAPI.generate({ type: 'video', ...params, force_new: !!forceNew })
+    const generation = await taskAPI.generate({ type: 'video', ...params, force_new: !!forceNew, confirm_unknown_submission: unknownSubmission })
     if (!opts.silent) toast.success(t('episode.vid.generating'))
     await refresh()
     pollVideoGeneration(generation?.id, sb.id)
@@ -3515,6 +3818,20 @@ onMounted(() => setTimeout(() => autoTour('episode', EPISODE_TOUR, t), 900))
 </script>
 
 <style scoped>
+.draft-shot-preview { padding: 8px 0; border-bottom: 1px solid var(--border, #ddd); overflow-wrap: anywhere; }
+.draft-shot-preview p { margin: 4px 0; white-space: pre-wrap; }
+.draft-shot-prompt { font-size: 12px; opacity: .8; }
+
+.costume-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.costume-row .input { flex: 1; min-width: 120px; }
+.costume-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; }
 .voice-reference-hint {
   margin: 8px 0 0;
   font-size: 11px;

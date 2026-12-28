@@ -121,5 +121,6 @@ test('a stale image task does not overwrite the newer composed image of the same
 
 test.after(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()))
+  db.$client.close()
   await fs.rm(root, { recursive: true, force: true })
 })

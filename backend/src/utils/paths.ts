@@ -5,8 +5,8 @@
  * Electron 桌面版：主进程注入 HUOBAO_DATA_DIR 指向 userData 可写目录
  * （打包后 asar 内的 __dirname 相对推断不可用，写路径必须落在包外）。
  *
- * STORAGE_PATH 语义保持不变：仅覆盖 static 存储根；未注入 HUOBAO_DATA_DIR
- * 时以其父目录为数据根，保证 getAbsolutePath('static/...') 的既有行为。
+ * STORAGE_PATH 可覆盖实际媒体目录；公开 URL 仍使用 /static/ 前缀。
+ * 未注入 HUOBAO_DATA_DIR 时，媒体目录的父目录用作数据根。
  */
 import path from 'path'
 import { fileURLToPath } from 'url'

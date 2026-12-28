@@ -6,6 +6,7 @@ import { toSnakeCaseArray, toSnakeCase } from '../utils/transform.js'
 import { getActiveConfigId } from '../services/ai.js'
 import { EXTRACT_TARGETS, getExtractionStatus, startExtraction, type ExtractTarget } from '../services/extraction.js'
 import { getVideoPromptBatchStatus, startVideoPromptBatch } from '../services/video-prompts.js'
+import { getScriptScenes, sceneCostumeChoices } from '../utils/script-scenes.js'
 
 const app = new Hono()
 
@@ -56,7 +57,7 @@ app.put('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const body = await c.req.json()
 
-  const allowed = ['content', 'script_content', 'title', 'description', 'status', 'resolution']
+  const allowed = ['content', 'script_content', 'title', 'description', 'status', 'resolution', 'scene_costumes']
   const updates: Record<string, any> = {}
   for (const key of allowed) {
     if (key in body) updates[key] = body[key]
@@ -74,9 +75,20 @@ app.put('/:id', async (c) => {
   if ('description' in updates) drizzleUpdates.description = updates.description
   if ('status' in updates) drizzleUpdates.status = updates.status
   if ('resolution' in updates) drizzleUpdates.resolution = updates.resolution
+  if ('scene_costumes' in updates) {
+    const result = sceneCostumeChoices.safeParse(updates.scene_costumes)
+    if (!result.success) return badRequest(c, '场次造型绑定无效')
+    drizzleUpdates.sceneCostumes = result.data
+  }
 
   await db.update(schema.episodes).set(drizzleUpdates).where(eq(schema.episodes.id, id))
   return success(c)
+})
+
+app.get('/:id/script-scenes', async (c) => {
+  const ep = db.select().from(schema.episodes).where(eq(schema.episodes.id, Number(c.req.param('id')))).get()
+  if (!ep || ep.deletedAt) return notFound(c, '剧集不存在')
+  return success(c, getScriptScenes(ep.scriptContent || ep.content || ''))
 })
 
 // DELETE /episodes/:id - Soft delete episode（其分镜/生成记录保留但不可达）

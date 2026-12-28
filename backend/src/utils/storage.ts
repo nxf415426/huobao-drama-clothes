@@ -56,10 +56,7 @@ function getExtFromUrl(url: string): string {
  * 获取本地文件的绝对路径
  */
 export function getAbsolutePath(relativePath: string): string {
-  if (relativePath.startsWith('static/')) {
-    return path.join(STORAGE_ROOT, '..', relativePath)
-  }
-  return path.join(STORAGE_ROOT, relativePath)
+  return path.join(STORAGE_ROOT, relativePath.replace(/^\/?static\//, ''))
 }
 
 /**

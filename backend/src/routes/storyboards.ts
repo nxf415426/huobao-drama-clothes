@@ -4,8 +4,15 @@ import { db, getInsertId, schema } from '../db/index.js'
 import { success, created, now, badRequest } from '../utils/response.js'
 import { toSnakeCase } from '../utils/transform.js'
 import { logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
+import { costumeChoices, getScriptScenes } from '../utils/script-scenes.js'
 
 const app = new Hono()
+
+function isScriptScene(episodeId: number, key: unknown) {
+  if (key === null) return true
+  const ep = db.select().from(schema.episodes).where(eq(schema.episodes.id, episodeId)).get()
+  return Boolean(ep && getScriptScenes(ep.scriptContent || ep.content || '').some(scene => scene.key === key))
+}
 
 async function syncStoryboardCharacters(storyboardId: number, characterIds: number[]) {
   await db.delete(schema.storyboardCharacters)
@@ -79,6 +86,9 @@ async function validateStoryboardBindings(episodeId: number, sceneId: number | n
 // POST /storyboards
 app.post('/', async (c) => {
   const body = await c.req.json()
+  if ('script_scene_key' in body && !isScriptScene(body.episode_id, body.script_scene_key)) {
+    return badRequest(c, '剧本场次不存在或编号重复')
+  }
   const ts = now()
   logTaskStart('StoryboardAPI', 'create', {
     episodeId: body.episode_id,
@@ -95,6 +105,7 @@ app.post('/', async (c) => {
     description: body.description,
     sceneId: body.scene_id,
     duration: body.duration || 10,
+    scriptSceneKey: body.script_scene_key,
     createdAt: ts,
     updatedAt: ts,
   })
@@ -138,6 +149,15 @@ app.put('/:id', async (c) => {
   }
 
   const updates: Record<string, any> = { updatedAt: now() }
+  if ('script_scene_key' in body) {
+    if (!isScriptScene(storyboard.episodeId, body.script_scene_key)) return badRequest(c, '剧本场次不存在或编号重复')
+    updates.scriptSceneKey = body.script_scene_key
+  }
+  if ('costume_overrides' in body) {
+    const result = costumeChoices.safeParse(body.costume_overrides)
+    if (!result.success) return badRequest(c, '分镜造型覆盖无效')
+    updates.costumeOverrides = result.data
+  }
   for (const [snakeKey, camelKey] of Object.entries(fieldMap)) {
     if (snakeKey in body) updates[camelKey] = body[snakeKey]
   }

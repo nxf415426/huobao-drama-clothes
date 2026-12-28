@@ -8,6 +8,8 @@
     "dev:frontend": "cd frontend && npm run dev",
     "dev:desktop": "cd desktop && npm run dev",
     "build:frontend": "cd frontend && npm run generate",
-    "dist": "cd desktop && npm run dist"
+    "dist": "cd desktop && npm run dist",
+    "verify:portfolio": "npm --prefix backend run typecheck && cd backend && node --import tsx --test tests/continuity-workflow.test.ts tests/continuity-export.test.ts tests/video-recovery.test.ts && cd ../frontend && node --test tests/costume-preflight.test.mjs && npm run generate && cd ../backend && node --import tsx tests/continuity-browser.smoke.mjs",
+    "demo:portfolio": "cd backend && node --import tsx scripts/launch-portfolio-showcase.mjs"
   }
 }

@@ -1,4 +1,39 @@
 {
+  "costume": {
+    "title": "캐릭터 의상",
+    "scriptScene": "대본 장면",
+    "unassigned": "장면 미지정",
+    "shotOverride": "샷 의상 재정의",
+    "inherit": "장면 의상 상속 ({name})",
+    "default": "기본 이미지",
+    "remove": "삭제",
+    "name": "의상 이름",
+    "upload": "의상 이미지 업로드",
+    "sceneHint": "S01, S02처럼 장면 번호를 붙인 대본을 저장하면 장면별로 의상을 지정할 수 있습니다.",
+    "removeConfirm": "영향을 받는 샷에서는 의상을 다시 선택해야 합니다. 삭제하시겠습니까?",
+    "sourceOverride": "샷 재정의 · {name}",
+    "sourceScene": "장면 상속 · {name}",
+    "invalidLook": "{name}의 의상을 사용할 수 없습니다. 다시 선택하세요.",
+    "missingScene": "{name}의 샷에 대본 장면을 지정하세요.",
+    "unresolvedRef": "{name}에 사용할 수 있는 참조 이미지가 없습니다.",
+    "redoScene": "장면 다시 분할",
+    "reviewDraft": "스토리보드 초안 검토",
+    "removedShots": "샷 {count}개 교체",
+    "newShots": "샷 {count}개 추가",
+    "hasVideo": "영상 있음",
+    "retainedOverride": "의상 재정의 유지",
+    "applyDraft": "초안 적용"
+  },
+  "continuity": {
+    "aliases": "캐릭터 별칭 (선택 사항)",
+    "title": "에피소드 연속성",
+    "keywords": "키워드 (예: 오른손 부상)",
+    "search": "이전 에피소드 검색",
+    "analyze": "텍스트 모델로 확인",
+    "empty": "이전 에피소드에서 관련 근거를 찾지 못했습니다",
+    "noFindings": "근거가 있는 충돌을 찾지 못했습니다",
+    "fromEpisode": "제 {n}화"
+  },
   "app": {
     "title": "화바오 숏드라마",
     "updateAvailable": "새 버전 v{version}을 사용할 수 있습니다. 「설정 → 업데이트 정보」에서 업그레이드하세요"
@@ -900,6 +935,7 @@
       "diagnostics": "진단 정보 복사",
       "copied": "진단 정보를 복사했습니다",
       "confirmNew": "새 생성 작업을 제출하며 추가 요금이 발생할 수 있습니다. 계속할까요?",
+      "confirmUnknown": "제출 결과가 확인되지 않았습니다. 상위 서비스 작업 기록과 청구 내역을 먼저 확인하고 중복 청구 위험을 이해한 후 다시 생성하세요. 확인하셨나요?",
       "restoreFailed": "영상 복구 ({n})",
       "transferring": "영상 생성 완료, 전송 중",
       "awaitingDelivery": "영상 생성 완료, 전달 대기 중",

@@ -8,8 +8,26 @@ import { getActiveConfig, getConfigById } from '../services/ai.js'
 import { getDramaStylePrompt } from '../services/style-preset.js'
 import { resolveStoryboardVoiceReferences } from '../services/character-voice-references.js'
 import { logTaskError, logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
+import { checkVideoReferenceFiles } from '../services/video-reference-check.js'
 
 const app = new Hono()
+
+app.post('/video-preflight', async c => {
+  const body = await c.req.json().catch(() => null)
+  if (!Array.isArray(body?.shots) || body.shots.length > 100) return badRequest(c, '单次最多检查 100 个分镜')
+  const results = await Promise.all(body.shots.map(async (shot: any) => {
+    const id = shot?.storyboard_id
+    try {
+      const refs = shot?.reference_image_urls
+      if (!Array.isArray(refs) || refs.length > 10 || refs.some(url => typeof url !== 'string' || !url.trim())) {
+        throw new Error('参考图列表无效')
+      }
+      await checkVideoReferenceFiles(String(shot.prompt || ''), refs)
+      return { storyboard_id: id, error: null }
+    } catch (error) { return { storyboard_id: id, error: safeTaskError(error) } }
+  }))
+  return success(c, results)
+})
 
 app.post('/:id/recover', async c => {
   try {
@@ -141,6 +159,9 @@ app.post('/', async (c) => {
         eq(schema.sysTask.type, 'video'), eq(schema.sysTask.storyboardId, Number(body.storyboard_id))
       )).orderBy(desc(schema.sysTask.id)).limit(1)
       if (latest?.status === 'processing') return badRequest(c, '该分镜已有运行中的任务，请等待结果')
+      if (latest?.status === 'failed' && latest.errorCode === 'submission_unknown' && !latest.taskId && !latest.resultUrl && body.confirm_unknown_submission !== true) {
+        return badRequest(c, '提交结果待确认，请先核对上游任务与账单，再单独确认重新生成')
+      }
       if (latest?.status === 'failed' && body.force_new !== true) {
         return badRequest(c, '请先恢复原任务；重新生成需明确确认可能再次计费')
       }
@@ -158,6 +179,7 @@ app.post('/', async (c) => {
         if (locked != null && configId == null) configId = locked
         if (type === 'video' && ep?.resolution) episodeResolution = ep.resolution
         storyboardDramaId = ep?.dramaId ?? undefined
+        if (storyboardDramaId != null && body.drama_id != null && Number(body.drama_id) !== storyboardDramaId) return badRequest(c, '分镜不属于当前项目')
       }
     }
 
@@ -173,6 +195,7 @@ app.post('/', async (c) => {
       if (voices.hasVoiceReferences && videoBody.generate_audio === false) return badRequest(c, '引用角色音色时需要开启视频声音')
       const referenceError = validateVideoRequest(videoBody, effectiveConfig?.provider)
       if (referenceError) return badRequest(c, referenceError)
+      await checkVideoReferenceFiles(String(videoBody.prompt || ''), videoBody.reference_image_urls)
     }
 
     logTaskStart('TaskAPI', 'generate', {
@@ -207,8 +230,9 @@ app.post('/', async (c) => {
       })
       : await generateVideo({
         forceNew: body.force_new === true,
+        confirmUnknownSubmission: body.confirm_unknown_submission === true,
         storyboardId: body.storyboard_id,
-        dramaId: body.drama_id,
+        dramaId: storyboardDramaId ?? body.drama_id,
         prompt: videoPrompt,
         model: videoBody!.model,
         referenceMode: 'reference',

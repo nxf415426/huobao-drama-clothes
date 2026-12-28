@@ -32,6 +32,7 @@ export const sqliteSchemaStatements = [
     title TEXT NOT NULL,
     content TEXT,
     script_content TEXT,
+    scene_costumes TEXT,
     description TEXT,
     duration INTEGER DEFAULT 0,
     status TEXT DEFAULT 'draft',
@@ -53,6 +54,7 @@ export const sqliteSchemaStatements = [
     description TEXT,
     appearance TEXT,
     styling TEXT,
+    costume_variants TEXT,
     final_prompt TEXT,
     personality TEXT,
     image_url TEXT,
@@ -89,6 +91,8 @@ export const sqliteSchemaStatements = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     episode_id INTEGER NOT NULL,
     scene_id INTEGER,
+    script_scene_key TEXT,
+    costume_overrides TEXT,
     storyboard_number INTEGER NOT NULL,
     title TEXT,
     location TEXT,
@@ -387,8 +391,17 @@ export function initSqliteSchema(sqlite: Database.Database) {
   }
   // 角色音色由用户上传；旧库补充可空字段，不修改已有角色和图片。
   const characterColumns = new Set((sqlite.prepare('PRAGMA table_info(characters)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['voice_audio_url', 'voice_audio_name']) {
+  for (const name of ['voice_audio_url', 'voice_audio_name', 'costume_variants']) {
     if (!characterColumns.has(name)) sqlite.exec(`ALTER TABLE characters ADD COLUMN ${name} TEXT`)
+  }
+  for (const [table, columns] of Object.entries({
+    episodes: ['scene_costumes'],
+    storyboards: ['script_scene_key', 'costume_overrides'],
+  })) {
+    const existing = new Set((sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name))
+    for (const name of columns) {
+      if (!existing.has(name)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
+    }
   }
   const insertSeed = sqlite.prepare(SEED_SQL)
   const upgradeSeed = sqlite.prepare(UPGRADE_SQL)

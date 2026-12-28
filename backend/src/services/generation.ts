@@ -11,6 +11,7 @@ import { prepareReferenceAudio, resolveReferenceAudioUrls } from './reference-au
 import { getActiveConfig, getConfigById } from './ai.js'
 import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
+import { localVideoReferencePath, validateVideoImageIndexes } from './video-reference-check.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { getImageAdapter, getVideoAdapter } from './adapters/registry'
 import type { AIConfig } from './adapters/types'
@@ -71,6 +72,7 @@ interface GenerateVideoParams {
   watermark?: boolean
   configId?: number
   forceNew?: boolean
+  confirmUnknownSubmission?: boolean
 }
 
 export async function generateImage(params: GenerateImageParams): Promise<number> {
@@ -120,6 +122,9 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       const [latest] = await db.select().from(schema.sysTask).where(and(eq(schema.sysTask.type, 'video'), eq(schema.sysTask.storyboardId, storyboardId)))
         .orderBy(desc(schema.sysTask.id)).limit(1)
       if (latest?.status === 'processing') throw new Error('该分镜已有运行中的任务，请等待结果')
+      if (latest?.status === 'failed' && latest.errorCode === 'submission_unknown' && !latest.taskId && !latest.resultUrl && params.confirmUnknownSubmission !== true) {
+        throw new Error('提交结果待确认，请先核对上游任务与账单，再单独确认重新生成')
+      }
       if (latest?.status === 'failed' && params.forceNew !== true) throw new Error('请先恢复原任务；重新生成需确认可能再次计费')
     }
     // 指定配置（集锁定）可能已停用/删除/厂商收敛，失效时回退到当前启用配置
@@ -250,6 +255,7 @@ async function processTask(id: number, config: AIConfig) {
       const resolvedFirstFrameUrl = await normalizeVideoReferenceUrl(params.firstFrameUrl)
       const resolvedLastFrameUrl = await normalizeVideoReferenceUrl(params.lastFrameUrl)
       const resolvedReferenceImageUrls = await normalizeVideoReferenceUrls(params.referenceImageUrls)
+      validateVideoImageIndexes(record.prompt || '', resolvedReferenceImageUrls.length)
       // 视频使用公网地址；短音色按厂商能力使用 data URL 或公网地址。
       const resolvedReferenceVideoUrls = resolvePublicMediaUrls(params.referenceVideoUrls, 'video')
       const resolvedReferenceAudioUrls = await resolveReferenceAudioUrls(params.referenceAudioUrls, config.provider)
@@ -684,6 +690,7 @@ async function normalizeVideoReferenceUrl(value: string | null | undefined): Pro
     const localPath = raw.startsWith('/static/') ? raw.slice(1) : raw
     try {
       // 视频参考图直接编码原文件，保留原始尺寸、格式、透明通道和画质。
+      localVideoReferencePath(localPath)
       return readImageAsDataUrl(localPath)
     } catch (err) {
       logTaskWarn('VideoTask', 'reference-read-failed', { path: localPath, error: (err as Error).message })
@@ -695,10 +702,12 @@ async function normalizeVideoReferenceUrl(value: string | null | undefined): Pro
 
 async function normalizeVideoReferenceUrls(refs: string[] | null | undefined): Promise<string[]> {
   if (!Array.isArray(refs) || !refs.length) return []
-  const normalized = await Promise.all(
-    Array.from(new Set(refs.map((item) => String(item || '').trim()).filter(Boolean))).map((item) => normalizeVideoReferenceUrl(item)),
-  )
-  return normalized.filter((item): item is string => !!item)
+  // Keep the input order, including duplicates. @图片N depends on each position.
+  return Promise.all(refs.map(async (item, index) => {
+    const url = await normalizeVideoReferenceUrl(item)
+    if (!url) throw new Error(`参考图 ${index + 1} 无法读取，请重新上传或解绑该素材`)
+    return url
+  }))
 }
 
 /**

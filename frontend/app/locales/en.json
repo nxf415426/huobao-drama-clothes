@@ -1,4 +1,39 @@
 {
+  "costume": {
+    "title": "Character looks",
+    "scriptScene": "Script scene",
+    "unassigned": "No script scene",
+    "shotOverride": "Shot look override",
+    "inherit": "Inherit scene look ({name})",
+    "default": "Default portrait",
+    "remove": "Remove",
+    "name": "Look name",
+    "upload": "Upload look image",
+    "sceneHint": "Save a script with scene headings such as S01 and S02 to assign looks by scene.",
+    "removeConfirm": "Affected shots will ask you to choose a look again. Remove it?",
+    "sourceOverride": "Shot override · {name}",
+    "sourceScene": "Scene look · {name}",
+    "invalidLook": "{name}'s look is no longer available. Choose another one.",
+    "missingScene": "Assign this shot to a script scene for {name}.",
+    "unresolvedRef": "{name} has no usable reference image.",
+    "redoScene": "Resplit scene",
+    "reviewDraft": "Review storyboard draft",
+    "removedShots": "Replace {count} shots",
+    "newShots": "Add {count} shots",
+    "hasVideo": "Has video",
+    "retainedOverride": "Keeps look override",
+    "applyDraft": "Apply draft"
+  },
+  "continuity": {
+    "aliases": "Character aliases (optional)",
+    "title": "Continuity across episodes",
+    "keywords": "Keywords, e.g. right hand injury",
+    "search": "Search earlier episodes",
+    "analyze": "Check with text model",
+    "empty": "No relevant passages from earlier episodes",
+    "noFindings": "No conflicts supported by the evidence",
+    "fromEpisode": "Episode {n}"
+  },
   "app": {
     "title": "Huobao Shorts",
     "updateAvailable": "New version v{version} is available. Upgrade in Settings → About."
@@ -900,6 +935,7 @@
       "diagnostics": "Copy diagnostics",
       "copied": "Diagnostics copied",
       "confirmNew": "This submits a new generation task and may incur another charge. Continue?",
+      "confirmUnknown": "Submission is unconfirmed. Check the upstream task history and billing first. Continue only if you have verified the previous task or accept the risk of duplicate charges. Have you checked?",
       "restoreFailed": "Recover videos ({n})",
       "transferring": "Video generated; transferring",
       "awaitingDelivery": "Video generated; awaiting delivery",

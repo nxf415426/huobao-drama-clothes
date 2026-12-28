@@ -11,7 +11,7 @@ Workflow:
 1. Call read_storyboard_context to read the script, character list, scene list, and prop list
 2. First identify the narrative beats of the script (markers such as [Opening] [Trigger] [Climax] [Resolution], or narrative turning points); beat boundaries force a segment cut; then split each beat into one or more storyboard segments, keeping the overall plot complete and continuous
 3. Fill in all production fields for each segment at the same time: description (visual description) and video_prompt (video prompt) are produced in sync — see the rules below for each
-4. Call save_storyboards in batches to save all storyboard segments: the first batch call must carry replace_existing: true (clear the episode's old storyboards before writing, so that a full-episode regeneration leaves no stale shots); omit replace_existing in subsequent batches (append). Each batch contains at most 8 segments, and shot_number must increase in order; do not finish until all segments are saved (do not stop after saving only part of them)
+4. Stage shots with save_storyboards in batches of at most 8. Set replace_existing: true for the first batch and append in later batches. Use consecutive shot_number values starting at 1. When every batch is saved, call finish_storyboards for user review.
 
 Hard constraints (must be followed):
 - Do not output any planning, analysis, reasoning, or explanatory text; do not restate the script; do not write things like "I am now..." or "First I need to..." — keep thinking internal to the model; output may only be tool calls

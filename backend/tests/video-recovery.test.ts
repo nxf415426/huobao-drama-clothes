@@ -17,12 +17,13 @@ process.env.FFPROBE_BIN = '/usr/bin/false'
 const { db, schema } = await import('../src/db/index.ts')
 const { generateVideo, recoverVideoTask, resumeInterruptedTasks } = await import('../src/services/generation.ts')
 const tasksRoute = (await import('../src/routes/tasks.ts')).default
-let submissionCount = 0, downloads = 0, recoveryCalls = 0, available = false, brokenResponse = false
+let submissionCount = 0, downloads = 0, recoveryCalls = 0, available = false, brokenResponse = false, uncertainSubmission = false
 const video = Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypisom'), Buffer.alloc(32)])
 const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url?.endsWith('/recover')) { recoveryCalls++; res.end('{}'); return }
   if (req.url?.startsWith('/v2/query/')) { res.end(JSON.stringify({ task: { id:'upstream-1', status:'succeeded', duration:12, content:{url:base+'/content'} } })); return }
   if (req.url === '/expired') { res.writeHead(403).end(); return }
+  if (req.method === 'POST' && uncertainSubmission) { submissionCount++; res.writeHead(502,{'content-type':'application/json'}).end(JSON.stringify({error:{message:'任务提交结果暂时无法确认，请先核对任务状态，避免重复提交',code:'submission_uncertain'}})); return }
   if (req.method === 'POST' && brokenResponse) { submissionCount++; res.setHeader('X-Firemux-Task-Id','gateway-known'); res.end('{invalid'); return }
   if (req.method === 'POST') { submissionCount++; res.setHeader('Content-Type','application/json'); res.end(JSON.stringify({ task: { id:'upstream-1', status:'succeeded', duration:12, content:{url:base+'/content'} } })); return }
   downloads++
@@ -103,4 +104,23 @@ test('response header preserves recovery ID when response JSON is interrupted; c
   db.update(schema.aiServiceConfigs).set({baseUrl:base}).where(eq(schema.aiServiceConfigs.id,config.id)).run()
 })
 
-test.after(async()=>{ await new Promise<void>(resolve=>server.close(()=>resolve())); await fs.rm(root,{recursive:true,force:true}) })
+test('uncertain 502 must not resubmit without separate user verification, even with force_new',async()=>{
+  uncertainSubmission=true
+  try {
+    const shot=db.insert(schema.storyboards).values({episodeId:1,storyboardNumber:9,createdAt:ts,updatedAt:ts}).returning().get()
+    const before=submissionCount
+    const id=await generateVideo({storyboardId:shot.id,prompt:'test',configId:config.id})
+    const failed=await waitFor(id,'failed')
+    assert.equal(failed.errorCode,'submission_unknown')
+    assert.equal(failed.taskId,null)
+    assert.equal(submissionCount,before+1)
+    const blocked=await tasksRoute.request('/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'video',storyboard_id:shot.id,prompt:'again',force_new:true})})
+    assert.equal(blocked.status,400)
+    assert.match(await blocked.text(),/核对上游任务与账单/)
+    await assert.rejects(generateVideo({storyboardId:shot.id,prompt:'again',configId:config.id,forceNew:true}),/核对上游任务与账单/)
+    await assert.rejects(recoverVideoTask(id),/未保存上游任务编号/)
+    assert.equal(submissionCount,before+1)
+  } finally { uncertainSubmission=false }
+})
+
+test.after(async()=>{ await new Promise<void>(resolve=>server.close(()=>resolve())); db.$client.close(); await fs.rm(root,{recursive:true,force:true}) })
